@@ -1,6 +1,14 @@
 from flask import Flask, jsonify, request
 from recommender import recommend, users_list
 from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
+from compare import (
+    EPS,
+    MIN_SAMPLES,
+    articles as dbscan_articles,
+    assign_near_core,
+    compare,
+    dbscan,
+)
 
 articles, vectorizer, matrix, model = fit_articles()
 CLUSTERS = build_clusters(articles, vectorizer, model)
@@ -24,7 +32,6 @@ PRODUCTS = [
 @app.route("/api/health")
 def health():
     return jsonify({"status": "ok"})
-
 
 @app.route("/api/products")
 def products():
@@ -72,7 +79,6 @@ def add_product():
     # Zwracamy dodany produkt i kod 201 Created
     return jsonify(new_product), 201
 
-
 @app.route("/api/recommend")
 def api_recommend():
     # Pobieramy nazwę użytkownika oraz parametry
@@ -110,7 +116,6 @@ def api_users():
 def api_clusters():
     return jsonify(CLUSTERS)
 
-
 @app.route("/api/clusters/<int:cluster_id>")
 def api_cluster(cluster_id):
     group = next((c for c in CLUSTERS if c["cluster_id"] == cluster_id), None)
@@ -118,10 +123,31 @@ def api_cluster(cluster_id):
         return jsonify({"error": f"Klaster {cluster_id} nie istnieje"}), 404
     return jsonify(group)
 
-
 @app.route("/api/elbow")
 def api_elbow():
     return jsonify(ELBOW)
+
+@app.get("/api/compare")
+def api_compare():
+    return jsonify({"eps": EPS, "min_samples": MIN_SAMPLES, "results": compare()})
+
+@app.get("/api/noise")
+def api_noise():
+    return jsonify([
+        {"id": int(article["id"]), "title": article["title"]}
+        for article, label in zip(dbscan_articles, dbscan.labels_)
+        if label == -1
+    ])
+
+@app.post("/api/cluster/assign")
+def api_assign():
+    body = request.get_json(silent=True)
+    text = body.get("text", "") if isinstance(body, dict) else ""
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "podaj niepusty tekst w polu text"}), 400
+    if len(text) > 4000:
+        return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
+    return jsonify(assign_near_core(text))
 
 if __name__ == "__main__":
     app.run(debug=True)
