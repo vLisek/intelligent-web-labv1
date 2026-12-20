@@ -70,8 +70,3 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 * `GET /api/clusters/0` – szczegóły klastra (`200`)
 * `GET /api/clusters/99` – błąd w JSON (`404`)
 * `GET /api/elbow` – 7 par `k` (`2–8`) i `inertia`
-
-**Exit ticket:**
-* Wybraliśmy `k = 5`, ponieważ sam wykres łokcia opada równo bez wyraźnego załamania, ale przy 5 klastrach dostaliśmy równe, czytelne tematycznie grupy (po 8 artykułów) i `ARI = 1.000` dla `(max_features=100, min_df=2)`.
-* Najmniej przekonujący klaster to klaster `2` (Kultura), bo wśród jego czterech głównych słów pojawiło się `podczas` — słowo ogólne, którego nie odfiltrowała krótka lista `STOP`.
-* AI pomogło nam w dopisaniu endpointów Lab 4 do istniejącego `app.py` bez nadpisywania Lab 1–3 i w interpretacji różnic inercji oraz ARI; sprawdziliśmy to przez uruchomienie `python cluster.py`, `python eksperyment.py` i testy z `curl.exe` (200 dla `/api/clusters/0`, 404 dla `/api/clusters/99`).
