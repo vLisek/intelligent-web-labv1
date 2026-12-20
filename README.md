@@ -70,3 +70,42 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 * `GET /api/clusters/0` – szczegóły klastra (`200`)
 * `GET /api/clusters/99` – błąd w JSON (`404`)
 * `GET /api/elbow` – 7 par `k` (`2–8`) i `inertia`
+
+<hr>
+
+### Laboratorium 5 (K-Means vs DBSCAN vs Agglomerative)
+
+**Wpływ parametru `EPS` w DBSCAN (`MIN_SAMPLES = 3`, `metric="cosine"`):**
+
+| `EPS` | Grupy | Szum (`-1`) | Ocenione teksty | Silhouette (cosine) | Artykuły w szumie |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| 0.70 | 5 | 12 | 28 / 40 | 0.313 | 4 z kultury i 8 ze środowiska (m.in. *Premiera filmu na festiwalu*, *Monitoring jakości powietrza*, *Czysta energia na osiedlu*) |
+| 0.74 | 6 | 2 | 38 / 40 | 0.262 | *Monitoring jakości powietrza*, *Czysta energia na osiedlu* |
+| 0.79 | 5 | 0 | 40 / 40 | 0.208 | brak |
+
+* Przykład zmiany statusu artykułu: **„Premiera filmu na festiwalu”** jest szumem przy `EPS = 0.70`, a przy `EPS = 0.74` trafia już do grupy; **„Monitoring jakości powietrza”** i **„Czysta energia na osiedlu”** pozostają w szumie przy `0.70` i `0.74`, a przy `0.79` zostają wchłonięte do grup.
+* W finalnym `compare.py` zostaje ustawienie `EPS = 0.74` i `MIN_SAMPLES = 3`.
+
+**Porównanie trzech algorytmów (`EPS = 0.74`, `MIN_SAMPLES = 3`, ta sama macierz TF-IDF `(40, 100)`):**
+
+| Algorytm | Grupy | Szum (`-1`) | Ocenione teksty | Silhouette (cosine) |
+| :--- | :---: | :---: | :---: | :---: |
+| K-Means | 5 | 0 | 40 / 40 | 0.218 |
+| DBSCAN | 6 | 2 | 38 / 40 | 0.262 |
+| Agglomerative | 5 | 0 | 40 / 40 | 0.218 |
+
+* Pojedynczy czas `elapsed_ms` dla 40 wierszy nie jest porównywany jako wiarygodny benchmark wydajności.
+* Wyższego wyniku `silhouette_cosine` dla DBSCAN (`0.262` vs `0.218`) nie można porównywać wprost, bo DBSCAN pominął 2 teksty szumu i liczył średnią na **38/40** artykułach zamiast **40/40** (na tych samych 38 tekstach K-Means daje `0.222`).
+
+**Decyzja dla redakcji:**
+* Jeśli redakcja woli oddzielną kolejkę tekstów do ręcznego przejrzenia zamiast wpychania wszystkiego na siłę do 5 działów, lepszym wyborem jest **DBSCAN (`EPS = 0.74`, `MIN_SAMPLES = 3`)**. Artykuły takie jak **„Monitoring jakości powietrza”** czy **„Czysta energia na osiedlu”** są wyłapywane jako wyjątki (`-1`), a pozostałe **38/40** tekstów osiąga `silhouette_cosine = 0.262` (vs `0.222` dla K-Means na tym samym podzbiorze).
+* Jeśli proces wymaga sztywno 5 działów bez listy wyjątków (pokrycie `40/40`), wygrywa **K-Means** (`silhouette_cosine = 0.218`).
+
+**Endpointy Lab 5 (w `app.py`):**
+* `GET /api/compare` – porównanie 3 metod dla `EPS = 0.74`, `MIN_SAMPLES = 3`.
+* `GET /api/noise` – lista artykułów z etykietą `-1`.
+* `POST /api/cluster/assign` – przypisanie nowego tekstu regułą `nearest_core_within_eps`:
+  * poprawny tekst → `200`, `cluster_id: 0`, `noise: false`
+  * słowo spoza słownika (np. `kalafior`) → `200`, `cluster_id: -1`, `distance_to_core: null`, `reason: "out_of_vocabulary"`
+  * pusty tekst → `400` (`podaj niepusty tekst w polu text`)
+  * tekst > 4000 znaków → `413` (`tekst jest za długi (maks. 4000 znaków)`)
