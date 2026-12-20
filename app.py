@@ -1,5 +1,10 @@
 from flask import Flask, jsonify, request
 from recommender import recommend, users_list
+from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
+
+articles, vectorizer, matrix, model = fit_articles()
+CLUSTERS = build_clusters(articles, vectorizer, model)
+ELBOW = build_elbow(matrix)
 
 app = Flask(__name__)
 
@@ -100,6 +105,23 @@ def api_recommend():
 @app.route("/api/users")
 def api_users():
     return jsonify(users_list)
+
+@app.route("/api/clusters")
+def api_clusters():
+    return jsonify(CLUSTERS)
+
+
+@app.route("/api/clusters/<int:cluster_id>")
+def api_cluster(cluster_id):
+    group = next((c for c in CLUSTERS if c["cluster_id"] == cluster_id), None)
+    if group is None:
+        return jsonify({"error": f"Klaster {cluster_id} nie istnieje"}), 404
+    return jsonify(group)
+
+
+@app.route("/api/elbow")
+def api_elbow():
+    return jsonify(ELBOW)
 
 if __name__ == "__main__":
     app.run(debug=True)
