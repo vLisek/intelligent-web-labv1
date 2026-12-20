@@ -39,7 +39,39 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 
 <hr>
 
-### Laboratorium 3 (Trzy zdania na drogę):
+### Laboratorium 3:
 1. **Filtrowanie zespołowe (CF)** bada podobieństwo między ludźmi poprzez ich oceny, całkowicie ignorując cechy przedmiotu, podczas gdy metoda content-based patrzy tylko na cechy przedmiotu (treść, opisy), ignorując gusta innych ludzi.
 2. **Centrowanie ocen** (odejmowanie średniej) sprowadza oceny do wspólnego mianownika – bada, czy film podobał się bardziej niż zwykle, dzięki czemu system poprawnie widzi podobieństwo między surowym krytykiem (średnia 2.0) a łagodnym entuzjastą (średnia 4.5).
 3. **Problem (Cold Start):** Algorytm CF jest całkowicie bezużyteczny dla nowo zarejestrowanego użytkownika, który nie wystawił jeszcze żadnej oceny; Netflix naprawia to, prosząc na starcie o wyklikanie kilku ulubionych filmów lub używając metod hybrydowych.
+
+<hr>
+
+### Laboratorium 4 (TF-IDF + K-Means)
+
+**Wybrane ustawienia i wyniki (`eksperyment.py`):**
+
+| `max_features` | `min_df` | Rzeczywisty kształt macierzy | ARI | Inercja |
+| :---: | :---: | :---: | :---: | :---: |
+| 100 | 2 | (40, 100) | 1.000 | 26.663 |
+| 300 | 2 | (40, 119) | 0.875 | 27.644 |
+| 300 | 1 | (40, 300) | 0.591 | 31.713 |
+
+* Parametr `max_features` to górny limit, nie gwarantowana liczba cech: przy `min_df=2` słownik miał tylko 119 słów spełniających warunek, więc limit 300 dał macierz `(40, 119)`.
+* Zejście do `min_df=1` dodało rzadkie słowa występujące w pojedynczych artykułach, co obniżyło zgodność z działami (`ARI = 0.591`).
+* Między różnymi słownikami nie porównuje się bezpośrednio inercji, bo zmienia się przestrzeń cech.
+* Różnica inercji dla `k=5` (`27.031` w `/api/elbow` vs `26.663` w `eksperyment.py`) wynika z różnej liczby startów: `elbow()` używa `n_init=10`, a model główny `n_init=20`.
+
+**Wybór `k = 5` i wykres łokcia (`/api/elbow`):**
+* Spadki inercji są prawie równe: `k=2→3` (`-2.511`), `k=3→4` (`-2.256`), `k=4→5` (`-2.554`), `k=5→6` (`-2.147`), `k=6→7` (`-1.667`), `k=7→8` (`-2.100`). Brak ostrego załamania, więc sam wykres nie rozstrzyga wyboru.
+* Grupy z `cluster.py` (po 8 artykułów w każdej) dają czytelne tematy: `0` Technologia, `1` Sport, `2` Kultura, `3` Ekonomia/Biznes, `4` Ekologia/Środowisko.
+
+**Endpointy Lab 4 (w `app.py`):**
+* `GET /api/clusters` – lista 5 klastrów z 6 słowami kluczowymi i artykułami
+* `GET /api/clusters/0` – szczegóły klastra (`200`)
+* `GET /api/clusters/99` – błąd w JSON (`404`)
+* `GET /api/elbow` – 7 par `k` (`2–8`) i `inertia`
+
+**Exit ticket:**
+* Wybraliśmy `k = 5`, ponieważ sam wykres łokcia opada równo bez wyraźnego załamania, ale przy 5 klastrach dostaliśmy równe, czytelne tematycznie grupy (po 8 artykułów) i `ARI = 1.000` dla `(max_features=100, min_df=2)`.
+* Najmniej przekonujący klaster to klaster `2` (Kultura), bo wśród jego czterech głównych słów pojawiło się `podczas` — słowo ogólne, którego nie odfiltrowała krótka lista `STOP`.
+* AI pomogło nam w dopisaniu endpointów Lab 4 do istniejącego `app.py` bez nadpisywania Lab 1–3 i w interpretacji różnic inercji oraz ARI; sprawdziliśmy to przez uruchomienie `python cluster.py`, `python eksperyment.py` i testy z `curl.exe` (200 dla `/api/clusters/0`, 404 dla `/api/clusters/99`).
