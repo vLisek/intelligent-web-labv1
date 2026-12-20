@@ -9,6 +9,15 @@ from compare import (
     compare,
     dbscan,
 )
+from search_engine import (
+    by_id as search_by_id,
+    documents as search_documents,
+    index as search_index,
+    search as bm25_search,
+    suggest as bm25_suggest,
+)
+
+SEARCH_CATEGORIES = {doc["source"].casefold() for doc in search_documents}
 
 articles, vectorizer, matrix, model = fit_articles()
 CLUSTERS = build_clusters(articles, vectorizer, model)
@@ -148,6 +157,51 @@ def api_assign():
     if len(text) > 4000:
         return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
     return jsonify(assign_near_core(text))
+
+@app.get("/api/search")
+def api_search():
+    query = request.args.get("q", "").strip()
+    if not query:
+        return jsonify({"error": "podaj niepusty parametr q"}), 400
+
+    raw_top_k = request.args.get("top_k", "10")
+    try:
+        top_k = int(raw_top_k)
+    except ValueError:
+        return jsonify({"error": "top_k musi być dodatnią liczbą całkowitą"}), 400
+    if top_k < 1:
+        return jsonify({"error": "top_k musi być dodatnią liczbą całkowitą"}), 400
+
+    category = request.args.get("category")
+    if category is not None:
+        category = category.strip()
+        if category and category.casefold() not in SEARCH_CATEGORIES:
+            return jsonify({"error": f"nieznana kategoria: {category}"}), 400
+        if not category:
+            category = None
+
+    results = bm25_search(query, top_k=top_k, category=category)
+    return jsonify({
+        "query": query,
+        "count": len(results),
+        "results": results,
+        "suggestions": bm25_suggest(query),
+    })
+
+@app.get("/api/index/<term>")
+def api_index(term):
+    key = term.strip().lower()
+    if not key:
+        return jsonify({"error": "podaj hasło"}), 400
+    posting = search_index.get(key, {})
+    return jsonify({
+        "term": key,
+        "df": len(posting),
+        "postings": [
+            {"id": doc_id, "tf": tf, "title": search_by_id[doc_id]["title"]}
+            for doc_id, tf in sorted(posting.items())
+        ],
+    })
 
 if __name__ == "__main__":
     app.run(debug=True)
