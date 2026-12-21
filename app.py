@@ -1,6 +1,7 @@
 from flask import Flask, jsonify, request
 from recommender import recommend, users_list
 from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
+from search import compare as compare_search, elastic_ready
 from compare import (
     EPS,
     MIN_SAMPLES,
@@ -202,6 +203,32 @@ def api_index(term):
             for doc_id, tf in sorted(posting.items())
         ],
     })
+
+@app.get("/api/status")
+def api_status():
+    return jsonify({
+        "elastic": elastic_ready(),
+        "semantic": "model ładowany przy pierwszym zapytaniu",
+    })
+
+@app.get("/api/search/compare")
+def api_search_compare():
+    query = request.args.get("q", "").strip()
+    if not query or len(query) > 200:
+        return jsonify({"error": "q musi mieć od 1 do 200 znaków"}), 400
+    try:
+        top_k = int(request.args.get("top_k", "5"))
+    except ValueError:
+        return jsonify({"error": "top_k musi być liczbą"}), 400
+    if not 1 <= top_k <= 10:
+        return jsonify({"error": "top_k musi być od 1 do 10"}), 400
+    fuzzy = request.args.get("fuzzy", "0")
+    if fuzzy not in ("0", "1"):
+        return jsonify({"error": "fuzzy musi być 0 albo 1"}), 400
+    try:
+        return jsonify(compare_search(query, top_k, fuzzy == "1"))
+    except ConnectionError as error:
+        return jsonify({"error": str(error)}), 503
 
 if __name__ == "__main__":
     app.run(debug=True)
