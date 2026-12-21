@@ -151,3 +151,30 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
   * puste `q`, niepoprawne `top_k` (`< 1` lub niecałkowite) albo nieznana `category` → **`400`** z JSON błędu
   * nieistniejące słowo (np. `q=procezor` lub `/api/index/procezor`) → **`200`** z pustą listą wyników / `postings: []` (dla `/api/search` dodatkowo `suggestions`)
 * Bezpieczeństwo po stronie frontendu: wyróżnianie trafień przez `<mark>` tworzy węzły DOM (`textContent`), a nie `innerHTML`, żeby dane z API nie były interpretowane jako HTML/kod.
+
+<hr>
+
+### Laboratorium 7 (BM25 vs Elasticsearch vs MiniLM)
+
+**Konfiguracja i integracja:**
+* Wszystkie 3 silniki działają na tym samym korpusie **40 artykułów** (`articles.csv`).
+* `search.py` (import poprawiony na `from search_engine import documents, search as bm25_search`), `check_index.py` (test mockowany OK), `compose.yaml` (Elasticsearch `9.5.4` lokalnie na `127.0.0.1:9207`, bez auth/TLS — tylko do ćwiczenia, indeks `isi_articles_v1`), `requirements-lab7.txt` (`sentence-transformers>=6.0,<7`).
+* Model semantyczny: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (CPU, 384 wymiary, limit 128 tokenów, `normalize_embeddings=True`, iloczyn skalarny jako podobieństwo kosinusowe).
+* Endpointy w `app.py` (bez nadpisywania `/api/compare` z Lab 5):
+  * `GET /api/status` – stan usług (`elastic: true`)
+  * `GET /api/search/compare?q=...&top_k=...&fuzzy=0|1` – porównanie 3 silników; walidacja: `q` (1–200 znaków), `top_k` (1–10), `fuzzy` (`0` lub `1`) → **`400`** dla błędnych parametrów, **`503`** przy braku połączenia z Elasticsearch.
+
+**Porównanie wyników (pozycja i wynik):**
+
+| Zapytanie | BM25 | Elasticsearch | MiniLM |
+| :--- | :--- | :--- | :--- |
+| `komputer przenośny` (`top_k=3`) | brak (`[]`) | brak (`[]`) | 1. `id: 1` *Nowy procesor dla laptopów* (`0.4909`), 2. `id: 6` *Robot w magazynie* (`0.4457`), 3. `id: 4` *Aktualizacja systemu mobilnego* (`0.4281`) |
+| `procesor laptopów` (`top_k=3`) | 1. `id: 1` *Nowy procesor dla laptopów* (`8.8216`) | 1. `id: 1` *Nowy procesor dla laptopów* (`13.6872`) | 1. `id: 1` *Nowy procesor dla laptopów* (`0.7659`), 2. `id: 2` *Telefon z aparatem nocnym* (`0.2907`), 3. `id: 8` *Badanie wydajności kart graficznych* (`0.2891`) |
+| `procezor` (`fuzzy=0`) | brak (`[]`) | brak (`[]`) | — (nie dotyczy `fuzzy`) |
+| `procezor` (`fuzzy=1`, `top_k=5`) | brak (`[]`) | 1. `id: 1` *Nowy procesor dla laptopów* (`5.9881`) | 1. `id: 6` *Robot w magazynie* (`0.2871`), 2. `id: 14` *Kolarski etap w górach* (`0.2436`), 3. `id: 11` *Turniej tenisowy w hali* (`0.1766`), 4. `id: 15` *Koszykarze awansują do finału* (`0.175`), 5. `id: 35` *Las wraca po pożarze* (`0.1703`) |
+
+**Wnioski:**
+* **Parafraza (`komputer przenośny`):** BM25 i Elasticsearch zwracają `[]` (w korpusie nie ma słów `komputer` ani `przenośny`, jest tylko `laptopów`). MiniLM trafia poprawnie w `id: 1` (`0.4909`), ale na 2. miejscu zwraca nietrafny artykuł *Robot w magazynie* (`0.4457`) — prawdopodobnie przez powtarzalne zdanie redakcyjne o technologii i urządzeniach.
+* **Literówka (`procezor`):** Elasticsearch z `fuzziness: AUTO` zwraca wyłącznie trafny artykuł `id: 1` (`5.9881`) bez fałszywych trafień. MiniLM gubi sens przekręconego tokenu i zwraca niepowiązane artykuły ze sportu i środowiska (`0.17–0.29`).
+* **Nieporównywalność skal:** surowych punktów BM25, Elasticsearch (`title^2`, `multi_match`, osobne pola) i podobieństwa kosinusowego MiniLM nie porównuje się liczbowo — oceniamy pozycję i trafność na tym samym pytaniu.
+* **Reguła produktowa (szkic):** dla zapytań dosłownych (nazwy własne, kody, literówki) sprawdza się Elasticsearch z `fuzziness: AUTO`; dla parafraz/opisu intencji — wyszukiwanie hybrydowe (BM25/Elastic + MiniLM).
