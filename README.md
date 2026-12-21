@@ -178,3 +178,16 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 * **Literówka (`procezor`):** Elasticsearch z `fuzziness: AUTO` zwraca wyłącznie trafny artykuł `id: 1` (`5.9881`) bez fałszywych trafień. MiniLM gubi sens przekręconego tokenu i zwraca niepowiązane artykuły ze sportu i środowiska (`0.17–0.29`).
 * **Nieporównywalność skal:** surowych punktów BM25, Elasticsearch (`title^2`, `multi_match`, osobne pola) i podobieństwa kosinusowego MiniLM nie porównuje się liczbowo — oceniamy pozycję i trafność na tym samym pytaniu.
 * **Reguła produktowa (szkic):** dla zapytań dosłownych (nazwy własne, kody, literówki) sprawdza się Elasticsearch z `fuzziness: AUTO`; dla parafraz/opisu intencji — wyszukiwanie hybrydowe (BM25/Elastic + MiniLM).
+
+**Ewaluacja `recall@3` (5 pytań z góry oznaczonych przed testem, `top_k=3`):**
+
+| Kategoria | Zapytanie | Cel (`id`) | BM25 | Elasticsearch | MiniLM |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| Tech | `komputer przenośny` | `1` | brak (`[]`) | brak (`[]`) | **#1** (`0.4909`), #2 `id: 6` (`0.4457`), #3 `id: 4` (`0.4281`) |
+| Sport | `wyścig rowerowy góry` | `14` | brak (`[]`) | brak (`[]`) | **#1** (`0.6017`), #2 `id: 10` (`0.5138`), #3 `id: 16` (`0.2239`) |
+| Biznes | `kredyt hipoteczny niższe raty` | `18` | **#1** (`3.301`) | **#1** (`3.3596`) | **#1** (`0.6118`), #2 `id: 22` (`0.4718`), #3 `id: 21` (`0.2751`) |
+| Kultura | `przekład powieści nagroda` | `32` | **#1** (`9.9029`) | **#1** (`7.1003`) | **#1** (`0.5513`), #2 `id: 28` (`0.4609`), #3 `id: 25` (`0.3304`) |
+| Środowisko | `fotowoltaika oszczędność prądu` | `38` | brak (`[]`) | brak (`[]`) | **#1** (`0.574`), #2 `id: 2` (`0.4819`), #3 `id: 8` (`0.372`) |
+| **Wynik `recall@3`** | | | **`2/5 = 0.40`** | **`2/5 = 0.40`** | **`5/5 = 1.00`** |
+
+* Uwaga do korpusu: w `articles.csv` każdy z 40 artykułów kończy się jednym szablonowym zdaniem redakcyjnym powtórzonym w parze w obrębie kategorii (20 zdań × 2). W wynikach MiniLM dla `fotowoltaika oszczędność prądu` na #2 pojawił się nietrafny *Telefon z aparatem nocnym* (`id: 2`, `0.4819`), a dla `komputer przenośny` dystans między #1 (`0.4909`) i nietrafnym #2 (`0.4457`) wynosi tylko `0.0452`.
