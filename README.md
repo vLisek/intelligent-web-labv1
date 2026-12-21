@@ -109,3 +109,45 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
   * słowo spoza słownika (np. `kalafior`) → `200`, `cluster_id: -1`, `distance_to_core: null`, `reason: "out_of_vocabulary"`
   * pusty tekst → `400` (`podaj niepusty tekst w polu text`)
   * tekst > 4000 znaków → `413` (`tekst jest za długi (maks. 4000 znaków)`)
+
+<hr>
+
+### Laboratorium 6 (Indeks odwrócony + BM25)
+
+**Korpus i indeks (`search_engine.py`):**
+* **40 dokumentów**, **516 unikalnych haseł**, średnia długość dokumentu **18.9 tokenów**.
+* Tokenizacja: małe litery, wzorzec `[^\W_]+`, odrzucenie tokenów krótszych niż 2 znaki i polskiej listy `STOP` (m.in. `i`, `w`, `na`, `do`, `z`, `oraz`, `się`, `jest`).
+* Indeks odwrócony przechowuje mapowanie `token -> {doc_id: tf}`.
+* Ścieżka do danych zmieniona z `parents[1] / "lab4" / "articles.csv"` na `Path(__file__).with_name("articles.csv")` (płaski układ projektu).
+
+**Indeks dla hasła `technologia`:**
+* `index['technologia'] = {1: 1, 4: 1, 5: 1, 8: 1}` (`df = 4`, `tf = 1` w każdym z czterech artykułów).
+* W mini-indeksie demonstracyjnym na stronie kursu były tylko dokumenty `001, 002, 004, 005` — brakowało artykułu **`008`** (*Badanie wydajności kart graficznych*).
+
+**Ranking BM25 (`k1 = 1.2`, `b = 0.75`, wariant Lucene IDF):**
+* Sortowanie odbywa się malejąco po pełnym wyniku przed zaokrągleniem (do 4 miejsc po przecinku), remisy rozstrzyga mniejsze `id`.
+* Wyniki z `python search_engine.py` dla zapytania **`technologia urządzenia`**:
+
+| Pozycja | Wynik BM25 | Tytuł |
+| :---: | :---: | :--- |
+| 1 | `3.957` | *Bezpieczeństwo haseł w chmurze* |
+| 2 | `3.875` | *Nowy procesor dla laptopów* |
+| 3 | `2.253` | *Aktualizacja systemu mobilnego* |
+| 4 | `2.071` | *Badanie wydajności kart graficznych* |
+| 5 | `1.921` | *Robot w magazynie* |
+
+* **Wpływ rzadkości (`df` / IDF):** hasło `procesor` (`df = 1`, `tf = 2`) ma wyższe IDF (`≈ 3.31`) niż `technologia` (`df = 4`, `idf ≈ 2.21`), dlatego daje znacznie wyższy wkład punktowy (wkład `procesor` wynosi ok. `4.41`, co pokazuje też, że BM25 to nie prawdopodobieństwo z przedziału `0–1`).
+* **Wpływ długości dokumentu (`b = 0.75`):** dla samego hasła `technologia` (`df = 4`, `tf = 1` w każdym dokumencie) artykuły o długościach `18, 20, 21, 22` tokenów (przy średniej `18.9`) dostają odpowiednio: `004` (`2.253`), `005` (`2.158`), `001` (`2.113`), `008` (`2.071`). Krótszy tekst zajmuje wyższe miejsce.
+
+**Ograniczenia indeksu odwróconego:**
+* Brak obsługi odmian: `urządzenia` (`df = 6`) i `urządzeń` (`df = 3`) to dwa osobne hasła.
+* Brak synonimów i wyszukiwania semantycznego: zapytanie o `smartfon` nie znajdzie artykułu `002`, który używa słowa `telefon`.
+* Literówki: nieistniejące hasło (np. `procezor`) zwraca pustą listę wyników i nie jest po cichu podmieniane — API podaje podpowiedź w polu `suggestions` (`get_close_matches`, `cutoff = 0.72`).
+
+**Endpointy Lab 6 (w `app.py`):**
+* `GET /api/search?q=procesor&top_k=3` – wyszukiwanie BM25 (obsługuje opcjonalny filtr `category`, zwraca `query`, `count`, `results` i `suggestions`).
+* `GET /api/index/<term>` – lista wystąpień (`term`, `df`, `postings` z `id`, `tf`, `title`).
+* Walidacja i przypadki brzegowe:
+  * puste `q`, niepoprawne `top_k` (`< 1` lub niecałkowite) albo nieznana `category` → **`400`** z JSON błędu
+  * nieistniejące słowo (np. `q=procezor` lub `/api/index/procezor`) → **`200`** z pustą listą wyników / `postings: []` (dla `/api/search` dodatkowo `suggestions`)
+* Bezpieczeństwo po stronie frontendu: wyróżnianie trafień przez `<mark>` tworzy węzły DOM (`textContent`), a nie `innerHTML`, żeby dane z API nie były interpretowane jako HTML/kod.
