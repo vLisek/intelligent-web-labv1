@@ -61,7 +61,7 @@ System odpowiada na cztery pytania klienta w jednym API (`app.py`):
   - `POST /api/feedback` dla poprawnej opinii, pustego tekstu, uszkodzonego JSON (`{`) i 4001 znaków
 - **Oczekiwana odpowiedź:** `200` z listą filmów `sci-fi`, `200` z pustą listą `[]` dla nieistniejącego gatunku, `404` dla nieznanego filmu, `400` dla `top_n=0` / `q>200` / uszkodzonego JSON, `413` dla 4001 znaków.
 - **Wynik próby:** wszystkie 17 sprawdzeń zaliczone (`health` 200: 24 filmy / 12 użytkowników / 40 artykułów; `content` `genre=sci-fi` → Blade Runner 2049 `0.091`, The Matrix `0.037`, Mad Max: Fury Road `0.034`; `content` `genre=nieistniejacy` → `[]`; `collab` `Ania` → Fight Club `4.31`, because: `Celina`, `Jacek`, `Kasia`; `search` `procesor` → `Nowy procesor dla laptopów`, score `4.4108`; `feedback` → `positive`, `probability_estimate: 0.456`).
-- **Uwagi drugiej pary i poprawka po review:** `[do wpisania po przeglądzie drugiej pary]`
+- **Uwagi drugiej pary i poprawka po review:** Niezależne uruchomienie przez Konrada na Windows 11 (Python `3.13.5`, Werkzeug `3.1.9`): `GET /api/health` → `200` (`movies: 24`, `users: 12`, `articles: 40`), `GET /api/recommend/content?title=Inception&top_n=3` → `200` (`Blade Runner 2049`, `score: 0.091`), `GET /api/recommend/content?title=Nieznany` → `404` (`{"error": "nie znam takiego filmu"}`). Poprawka środowiskowa: w PowerShell 5.1 zamiast nieobsługiwanego `-SkipHttpErrorCheck` użyto `curl.exe -i`. `[do dopisania po review drugiej pary na zajęciach]`
 
 ## 5. Wybory modeli i uzasadnienie
 
@@ -69,8 +69,8 @@ System odpowiada na cztery pytania klienta w jednym API (`app.py`):
 |---|---|---|
 | Reprezentacja tekstu | TF-IDF | Prosta i szybka baza dla małych, syntetycznych zbiorów bez potrzeby GPU |
 | Rekomendacje | content-based (TF-IDF + cosine) + collaborative (sąsiedzi) | Content-based działa bez ocen użytkowników; collaborative wykorzystuje `ratings.csv` i zwraca listę sąsiadów w polu `because` |
-| Wyszukiwanie | BM25 (`search_engine.py`) vs semantyka (`search.py`) | `[uzupełnij metrykę porównawczą z sekcji Lab 6–7 w README.md]` |
-| Klasyfikacja | Naive Bayes / Logistic Regression / MiniLM + LR | Lab 8 (`strip_cues=True`): `[uzupełnij macro F1 z sekcji Lab 8 w README.md]`; Lab 9 (14 opinii testowych): NB `accuracy=0.286`, `macro_f1=0.299`; EmbeddingBag `0.357` / `0.366`; MiniLM + LR `0.714` / `0.715` |
+| Wyszukiwanie | BM25 (`search_engine.py`) vs Elasticsearch vs MiniLM (`search.py`) | Lab 6 (`k1=1.2`, `b=0.75`): dla `procesor` (`df=1`, `tf=2`, `idf≈3.31`) BM25 ≈ `4.41`. Lab 7: na parafraza `komputer przenośny` BM25 i Elasticsearch zwracają `[]`, a MiniLM trafia `id: 1` (`0.4909`), choć na 2. miejscu daje nietrafny *Robot w magazynie* (`0.4457`). Skale są nieporównywalne liczbowo — dla dosłownych zapytań sprawdza się Elasticsearch (`fuzziness: AUTO`), dla parafraz podejście hybrydowe |
+| Klasyfikacja | Naive Bayes / Logistic Regression / Linear SVM / MiniLM + LR | Lab 8 (pełne opinie): `accuracy=0.929`, `macro_f1=0.922`; bez końcówek (`strip_cues=True`, 14 testowych): NB/LR/Linear SVM `accuracy=0.286` (4/14), `macro_f1=0.299`, macierz `[[1, 2, 1], [3, 2, 0], [4, 0, 1]]`. Lab 9 (14 testowych): NB `0.286`/`0.299`, EmbeddingBag `0.357`/`0.366`, MiniLM + LR `0.714`/`0.715` |
 
 ## 6. Ograniczenia i ryzyka
 
