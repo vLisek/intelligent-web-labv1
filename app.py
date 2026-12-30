@@ -1,5 +1,6 @@
 from flask import Flask, jsonify, request
-from recommender import recommend, users_list
+from recommender import matrix as ratings, recommend, users_list
+from content_recommender import df as movies, recommend as by_content
 from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
 from search import compare as compare_search, elastic_ready
 from classifier import FILES as CLASSIFY_FILES, classify as classify_text, reports as classify_reports
@@ -41,9 +42,15 @@ PRODUCTS = [
      "cena": 199.00, "opis": "HDMI, 3x USB-A, czytnik SD"},
 ]
 
-@app.route("/api/health")
+@app.get("/api/health")
 def health():
-    return jsonify({"status": "ok"})
+    return jsonify({
+        "status": "ok",
+        "movies": len(movies),
+        "users": len(ratings),
+        "articles": len(search_documents),
+        "services": ["content", "collaborative", "search", "feedback"],
+    })
 
 @app.route("/api/products")
 def products():
@@ -164,16 +171,18 @@ def api_assign():
 @app.get("/api/search")
 def api_search():
     query = request.args.get("q", "").strip()
-    if not query:
-        return jsonify({"error": "podaj niepusty parametr q"}), 400
+    if not query or len(query) > 200:
+        return jsonify({"error": "podaj q (1-200 znaków)"}), 400
 
-    raw_top_k = request.args.get("top_k", "10")
+    raw_limit = request.args.get("top_n")
+    if raw_limit is None:
+        raw_limit = request.args.get("top_k", "10")
     try:
-        top_k = int(raw_top_k)
+        top_k = int(raw_limit)
     except ValueError:
-        return jsonify({"error": "top_k musi być dodatnią liczbą całkowitą"}), 400
-    if top_k < 1:
-        return jsonify({"error": "top_k musi być dodatnią liczbą całkowitą"}), 400
+        return jsonify({"error": "top_n/top_k musi być liczbą całkowitą od 1 do 10"}), 400
+    if not (1 <= top_k <= 10):
+        return jsonify({"error": "top_n/top_k musi być od 1 do 10"}), 400
 
     category = request.args.get("category")
     if category is not None:
@@ -266,6 +275,57 @@ def api_predict():
     if len(text) > 4000:
         return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
     return jsonify({"text": text, "predictions": deep_predict(text)})
+
+def parse_top_n():
+    try:
+        count = int(request.args.get("top_n", "5"))
+    except ValueError:
+        return None
+    return count if 1 <= count <= 10 else None
+
+
+@app.get("/api/catalog")
+def catalog():
+    return jsonify({
+        "movies": sorted(movies["title"].tolist()),
+        "users": sorted(ratings.index.tolist()),
+    })
+
+
+@app.get("/api/recommend/content")
+def content_recommend():
+    title = request.args.get("title", "").strip()
+    genre = request.args.get("genre", "").strip() or None
+    count = parse_top_n()
+    if not title or count is None:
+        return jsonify({"error": "podaj title i top_n od 1 do 10"}), 400
+    result = by_content(title, top_n=count, genre=genre)
+    if result is None:
+        return jsonify({"error": "nie znam takiego filmu"}), 404
+    return jsonify({"query": title, "results": result})
+
+
+@app.get("/api/recommend/collaborative")
+def collaborative_recommend():
+    user = request.args.get("user", "").strip()
+    count = parse_top_n()
+    if not user or count is None:
+        return jsonify({"error": "podaj user i top_n od 1 do 10"}), 400
+    result = recommend(user, top_n=count)
+    if result is None:
+        return jsonify({"error": "nie znam takiego użytkownika"}), 404
+    return jsonify({"query": user, "results": result})
+
+
+@app.post("/api/feedback")
+def feedback():
+    body = request.get_json(silent=True)
+    text = body.get("text", "") if isinstance(body, dict) else ""
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "podaj niepusty tekst w polu text"}), 400
+    if len(text) > 4000:
+        return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
+    return jsonify(classify_text("sentiment", text))
 
 if __name__ == "__main__":
     app.run(debug=True)
