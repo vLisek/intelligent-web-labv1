@@ -192,6 +192,8 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 
 * Uwaga do korpusu: w `articles.csv` każdy z 40 artykułów kończy się jednym szablonowym zdaniem redakcyjnym powtórzonym w parze w obrębie kategorii (20 zdań × 2). W wynikach MiniLM dla `fotowoltaika oszczędność prądu` na #2 pojawił się nietrafny *Telefon z aparatem nocnym* (`id: 2`, `0.4819`), a dla `komputer przenośny` dystans między #1 (`0.4909`) i nietrafnym #2 (`0.4457`) wynosi tylko `0.0452`.
 
+<hr>
+
 ### Laboratorium 8 (Klasyfikacja spamu i sentymentu)
 
 **Dane i procedura (`classifier.py`):**
@@ -222,3 +224,42 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 **Endpointy API (`app.py`):**
 * `GET /api/metrics` → `200` (raport metryk, macierze pomyłek, `test_size` i listy `errors`)
 * `POST /api/classify/spam` i `POST /api/classify/sentiment` → `200` (poprawny JSON), `400` (pusty tekst), `404` (nieznane zadanie), `413` (`> 4000` znaków)
+
+<hr>
+
+### Laboratorium 9 (Naive Bayes vs EmbeddingBag PyTorch vs MiniLM + LR)
+
+**Konfiguracja i wspólny podział (`compare_lab9.py`):**
+* Dane: `reviews.csv` bez powtarzalnych końcówek (`strip_cues=True` — tekst ucięty przed pierwszą kropką).
+* Podział: `train_test_split(..., test_size=0.25, random_state=42, stratify=labels)` → 40 train / **14 test** (4 `negative`, 5 `neutral`, 5 `positive`).
+* Trzy podejścia na tym samym podziale:
+  * **Naive Bayes (`MultinomialNB`):** `TfidfVectorizer(ngram_range=(1, 2))` uczony wyłącznie na treningu.
+  * **EmbeddingBag PyTorch:** słownik z tokenizacji `\w+` wyłącznie na treningu, `EMBEDDING_DIM = 64`, `mode="mean"`, `padding_idx=0`, warstwa `Linear(64, 64) + ReLU + Linear(64, 3)`, `Adam(lr=0.01)`, `CrossEntropyLoss`, 60 epok, `torch.manual_seed(42)`. *(Wariant `EMBEDDING_DIM = 16` pominięty.)*
+  * **MiniLM + LR:** zamrożony encoder `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 wymiary, limit 128 tokenów, `normalize_embeddings=True`); uczona wyłącznie głowica `LogisticRegression(max_iter=1000)`.
+
+**Wyniki na 14 opiniach testowych (`EMBEDDING_DIM = 64`):**
+
+| Model | Trafienia (`test_size=14`) | `accuracy` | `macro_f1` | Macierz pomyłek (`neg`, `neu`, `pos`) | `inference_ms` |
+| :--- | :---: | :---: | :---: | :--- | :---: |
+| **Naive Bayes** | `4/14` | **`0.286`** | **`0.299`** | `[[1, 2, 1], [3, 2, 0], [4, 0, 1]]` | `0.2 ms` |
+| **EmbeddingBag PyTorch** | `5/14` | **`0.357`** | **`0.366`** | `[[1, 1, 2], [2, 3, 0], [4, 0, 1]]` | `1.8 ms` |
+| **MiniLM + LR** | `10/14` | **`0.714`** | **`0.715`** | `[[3, 1, 0], [0, 3, 2], [1, 0, 4]]` | `21.5 ms` |
+
+* **Uwaga o czasie predykcji (`inference_ms`):** pomiar nie obejmuje identycznego zakresu — dla `MiniLM + LR` zawiera kodowanie 14 tekstów i klasyfikację, a dla `Naive Bayes` i `EmbeddingBag` wyłącznie predykcję na przygotowanych już cechach/tensorach (pomiar jednorazowy, bez pobierania i pierwszego ładowania wag).
+* **Wnioski i rozbieżności:**
+  * Kolejność modeli nie zmienia się po przejściu z `accuracy` na `macro_f1`. Przy `14` próbkach jedna pomyłka to **`7.14` p.p.** — `MiniLM + LR` wygrywa o **5 trafień** z siecią (`+35.7` p.p.) i o **6** z Bayesem (`+42.9` p.p.), ale jest ok. **`11.9×`** wolniejszy niż sama predykcja sieci i ok. **`107.5×`** niż Bayesa.
+  * Przykłady rozbieżności (gdzie NB i EmbeddingBag trafiły, a MiniLM się pomylił): *„Obsługa rozwiązała problem przy pierwszym kontakcie”* (`positive` → `negative`) oraz *„Klawiatura ma układ polski”* (`neutral` → `positive`).
+  * Błędy wspólne wszystkich 3 modeli: *„Cena jest za wysoka jak na tę jakość”* (`negative` → `neutral`) oraz *„Aktualizacja pojawiła się w czwartek”* (`neutral` → NB/sieć `negative`, MiniLM `positive`).
+  * Sieć `EmbeddingBag` z `mode="mean"` ignoruje kolejność słów (*„produkt dobry, serwis kiepski”* i *„produkt kiepski, serwis dobry”* dają identyczną średnią wektorów). Dla *„Bateria szybko się wyczerpuje”* zwróciła `score: 1.0` — wyniki `score` nie są skalibrowane i nie porównuje się ich liczbowo między metodami.
+
+**Plan większego testu:**
+* **Źródło danych:** niezależny zbiór rzeczywistych opinii klientów (bez szablonowych końcówek) z podziałem wg czasu/źródła, obejmujący nowe kategorie produktów spoza treningu.
+* **Liczebność:** minimum kilkaset przykładów na klasę w zbiorze testowym (tak by jedna pomyłka nie zmieniała wyniku o `7.14` p.p.).
+* **Metryka decyzyjna dla obsługi:** `macro_f1` oraz `recall` klasy `negative` (priorytet: nie przeoczyć reklamacji/skarg) mierzone razem z opóźnieniem p95 pełnego żądania API (łącznie z tokenizacją/kodowaniem i rozgrzaniem modeli).
+
+**Endpointy API (`app.py`):**
+* `GET /api/metrics/deep` → `200` (rozdzielone od `/api/metrics` z Lab 8)
+* `POST /api/predict` oraz alias `POST /api/classify/deep` → `200` (JSON z predykcjami 3 modeli), `400` (pusty tekst), `413` (`> 4000` znaków)
+
+<hr>
+
