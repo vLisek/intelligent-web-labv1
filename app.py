@@ -2,6 +2,7 @@ from flask import Flask, jsonify, request
 from recommender import recommend, users_list
 from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
 from search import compare as compare_search, elastic_ready
+from classifier import FILES as CLASSIFY_FILES, classify as classify_text, reports as classify_reports
 from compare import (
     EPS,
     MIN_SAMPLES,
@@ -229,6 +230,22 @@ def api_search_compare():
         return jsonify(compare_search(query, top_k, fuzzy == "1"))
     except ConnectionError as error:
         return jsonify({"error": str(error)}), 503
+
+@app.get("/api/metrics")
+def api_metrics():
+    return jsonify(classify_reports)
+
+@app.post("/api/classify/<task>")
+def api_classify(task):
+    if task not in CLASSIFY_FILES:
+        return jsonify({"error": "nieznane zadanie", "tasks": sorted(CLASSIFY_FILES)}), 404
+    body = request.get_json(silent=True)
+    text = body.get("text", "") if isinstance(body, dict) else ""
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "podaj niepusty tekst w polu text"}), 400
+    if len(text) > 4000:
+        return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
+    return jsonify(classify_text(task, text))
 
 if __name__ == "__main__":
     app.run(debug=True)
