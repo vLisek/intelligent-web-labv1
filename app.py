@@ -3,6 +3,7 @@ from recommender import recommend, users_list
 from cluster import clusters as build_clusters, elbow as build_elbow, fit_articles
 from search import compare as compare_search, elastic_ready
 from classifier import FILES as CLASSIFY_FILES, classify as classify_text, reports as classify_reports
+from compare_lab9 import experiment as deep_experiment, predict as deep_predict
 from compare import (
     EPS,
     MIN_SAMPLES,
@@ -246,6 +247,25 @@ def api_classify(task):
     if len(text) > 4000:
         return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
     return jsonify(classify_text(task, text))
+
+@app.get("/api/metrics/deep")
+def api_deep_metrics():
+    return jsonify({
+        "labels": ["negative", "neutral", "positive"],
+        "reports": deep_experiment()["reports"],
+        "note": "54 sztuczne opinie; powtarzalne końcówki usunięte; test 14 tekstów",
+    })
+
+@app.post("/api/predict")
+@app.post("/api/classify/deep")
+def api_predict():
+    body = request.get_json(silent=True)
+    text = body.get("text", "") if isinstance(body, dict) else ""
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "podaj niepusty tekst w polu text"}), 400
+    if len(text) > 4000:
+        return jsonify({"error": "tekst jest za długi (maks. 4000 znaków)"}), 413
+    return jsonify({"text": text, "predictions": deep_predict(text)})
 
 if __name__ == "__main__":
     app.run(debug=True)
