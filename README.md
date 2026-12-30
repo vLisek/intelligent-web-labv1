@@ -191,3 +191,34 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 | **Wynik `recall@3`** | | | **`2/5 = 0.40`** | **`2/5 = 0.40`** | **`5/5 = 1.00`** |
 
 * Uwaga do korpusu: w `articles.csv` każdy z 40 artykułów kończy się jednym szablonowym zdaniem redakcyjnym powtórzonym w parze w obrębie kategorii (20 zdań × 2). W wynikach MiniLM dla `fotowoltaika oszczędność prądu` na #2 pojawił się nietrafny *Telefon z aparatem nocnym* (`id: 2`, `0.4819`), a dla `komputer przenośny` dystans między #1 (`0.4909`) i nietrafnym #2 (`0.4457`) wynosi tylko `0.0452`.
+
+### Laboratorium 8 (Klasyfikacja spamu i sentymentu)
+
+**Dane i procedura (`classifier.py`):**
+* `emails.csv`: 40 wiadomości (20 `spam`, 20 `ham`, brak duplikatów) → 30 train / **10 test** (po 5 na klasę).
+* `reviews.csv`: 54 opinie (po 18 `negative`, `neutral`, `positive`, brak duplikatów) → 40 train / **14 test** (4 `negative`, 5 `neutral`, 5 `positive`).
+* Podział: `train_test_split(..., test_size=0.25, random_state=42, stratify=labels)`. Słownik `TfidfVectorizer(ngram_range=(1, 2))` uczony w `Pipeline` wyłącznie na części treningowej.
+* Modele: `MultinomialNB`, `LogisticRegression(max_iter=1000)`, `LinearSVC`. API korzysta z `LogisticRegression` (ma `predict_proba`; `LinearSVC` jej nie posiada — `probability_estimate` nie jest skalibrowane).
+
+**Wyniki porównania (wszystkie trzy modele osiągnęły identyczne metryki w każdym wariancie):**
+
+| Zbiór / wariant | `test_size` | Modele | `accuracy` | `macro_f1` | Macierz pomyłek (wiersz = prawda, kol. = predykcja) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| Spam (`emails.csv`) | `10` | NB / LR / Linear SVM | **`0.800`** (8/10) | **`0.800`** | `[[4, 1], [1, 4]]` (`ham`, `spam`) |
+| Opinie — pełne (`reviews.csv`) | `14` | NB / LR / Linear SVM | **`0.929`** (13/14) | **`0.922`** | `[[3, 0, 1], [0, 5, 0], [0, 0, 5]]` (`negative`, `neutral`, `positive`) |
+| Opinie — bez końcówek (`strip_cues=True`) | `14` | NB / LR / Linear SVM | **`0.286`** (4/14) | **`0.299`** | `[[1, 2, 1], [3, 2, 0], [4, 0, 1]]` (`negative`, `neutral`, `positive`) |
+
+* **Analiza pomyłek (`errors`):**
+  * **Opinie pełne** (komórka `[0][2] = 1`, `negative` → `positive`): *„Aktualizacja zepsuła działającą wcześniej funkcję. Oceniam zakup negatywnie.”* (`LR`: `positive 0.415`, `negative 0.342`, `neutral 0.243`). W treningu bigram `oceniam zakup` wystąpił 2 razy przy `positive` i tylko raz przy `negative`, a słowa `zepsuła`, `działającą` i `funkcję` były poza słownikiem.
+  * **Spam** (`[0][1] = 1`, `ham` → `spam`): *„Nowa wersja umowy czeka na komentarze”* (`LR`: `spam 0.542`, `ham 0.458`).
+  * **Spam** (`[1][0] = 1`, `spam` → `ham`): *„Odbierz darmowy bon po wpłacie opłaty aktywacyjnej”* (`LR`: `ham 0.503`, `spam 0.497`).
+
+**Eksperyment z końcówkami (`strip_cues=True`):**
+* Po ucięciu tekstu po pierwszej kropce trafność `LogisticRegression` spada z **`13/14` (`0.929`)** do **`4/14` (`0.286`)** — o **9 trafień mniej** (`64.3` p.p.). Przy 14 próbkach pojedynczy błąd przesuwa wynik o `7.14` p.p. (przy 10 mailach o `10` p.p.).
+* W `reviews.csv` występują 24 unikalne końcówki (po 8 na klasę, 0 wspólnych między klasami), a wszystkie 12 końcówek ze zbioru testowego pojawia się również w treningu — np. *„Polecam ten zakup.”*, *„To była dobra decyzja.”* (`positive`), *„Nie polecam tego zakupu.”*, *„To był zły wybór.”* (`negative`), *„To opis cechy.”*, *„Podaję informację bez oceny.”* (`neutral`).
+* **Wniosek:** wynik `0.929` nie jest uczciwą podstawą wdrożenia. Trzeba zebrać większy, zróżnicowany zbiór rzeczywistych opinii bez szablonowych zakończeń i pilnować, by bliskie duplikaty trafiały po jednej stronie podziału (a nie dzieliły się między train i test).
+* **Dodatkowo (`CountVectorizer` zamiast TF-IDF):** pełne opinie bez zmian (`0.929` / `0.922`); na spamie `NB` `0.800`, ale `LR` spada do `0.500` (`macro_f1: 0.451`), a `Linear SVM` do `0.600` (`0.583`); bez końcówek `NB` `0.357` (`0.344`), `LR` `0.286` (`0.299`), `Linear SVM` `0.286` (`0.283`). Zmiana wektoryzatora nie naprawia słabych danych.
+
+**Endpointy API (`app.py`):**
+* `GET /api/metrics` → `200` (raport metryk, macierze pomyłek, `test_size` i listy `errors`)
+* `POST /api/classify/spam` i `POST /api/classify/sentiment` → `200` (poprawny JSON), `400` (pusty tekst), `404` (nieznane zadanie), `413` (`> 4000` znaków)
