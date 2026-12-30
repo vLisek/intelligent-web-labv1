@@ -263,3 +263,20 @@ Polecanie ofert pracy na portalach rekrutacyjnych – system mógłby szukać po
 
 <hr>
 
+### Laboratorium 10 (Integracja systemu + CP-3)
+
+**Integracja (`app.py`, płaska struktura repo):**
+* Wyciągnięto `content_recommender.py` (TF-IDF + cosine z filtrem `genre`) z commitu `a8c5442`, bez nadpisywania `recommender.py` z Lab 3.
+* Rozbudowano `/api/health` (`movies=24`, `users=12`, `articles=40`, `services`) oraz dodano limity Lab 10 do `/api/search` (`q` 1–200 znaków, `top_n`/`top_k` 1–10 z zachowaniem filtra `category`).
+* Nowe endpointy: `GET /api/catalog`, `GET /api/recommend/content` (+ opcjonalny `genre`), `GET /api/recommend/collaborative` (z polem `because`), `POST /api/feedback`.
+
+**Wyniki testów API (17/17 przez `app.test_client()`):**
+* `GET /api/health` → `200` (`movies: 24, users: 12, articles: 40`)
+* `GET /api/catalog` → `200` (`24` filmy, `12` użytkowników)
+* `GET /api/recommend/content?title=Inception&top_n=3` → `200` (Blade Runner 2049 `0.091`, The Dark Knight `0.063`, The Shining `0.059`)
+* `GET /api/recommend/content?title=Inception&top_n=3&genre=sci-fi` → `200` (Blade Runner 2049 `0.091`, The Matrix `0.037`, Mad Max: Fury Road `0.034`)
+* `GET /api/recommend/content?title=Inception&top_n=3&genre=nieistniejacy` → `200` (`results: []`)
+* `GET /api/recommend/collaborative?user=Ania&top_n=3` → `200` (Fight Club `4.31`, because: Celina/Jacek/Kasia)
+* `GET /api/search?q=procesor&top_n=3` → `200` (`count: 1`, `Nowy procesor dla laptopów`, score `4.4108`)
+* `POST /api/feedback` (*„Produkt działa szybko i stabilnie”*) → `200` (`positive`, `Logistic Regression`, `probability_estimate: 0.456`)
+* **Błędne wejścia:** pusty `title` (`400`), nieznany film (`404`), `top_n=0` (`400`), nieznany użytkownik (`404`), `q` > 200 znaków (`400`), pusty `text` / uszkodzony JSON (`400`), `text` > 4000 znaków (`413`).
